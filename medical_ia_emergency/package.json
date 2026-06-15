@@ -1,0 +1,28 @@
+{
+  "name": "medical_ia_emergency",
+  "version": "1.0.0",
+  "main": "index.ts",
+  "dependencies": {
+    "@types/uuid": "^11.0.0",
+    "expo": "^54.0.33",
+    "expo-location": "~19.0.8",
+    "expo-status-bar": "~3.0.9",
+    "lucide-react-native": "^1.18.0",
+    "react": "19.1.0",
+    "react-native": "0.81.5",
+    "react-native-get-random-values": "^2.0.0",
+    "react-native-safe-area-context": "~5.6.0",
+    "uuid": "^14.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "~19.1.10",
+    "typescript": "~5.9.2"
+  },
+  "scripts": {
+    "start": "expo start",
+    "android": "expo start --android",
+    "ios": "expo start --ios",
+    "web": "expo start --web"
+  },
+  "private": true
+}

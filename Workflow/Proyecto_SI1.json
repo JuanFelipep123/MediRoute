@@ -1,0 +1,968 @@
+{
+  "name": "Proyecto SI1",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "emergency_report",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        -2032,
+        -384
+      ],
+      "id": "6818bd65-25dd-484e-99b9-a3dadaf5a25c",
+      "name": "Webhook",
+      "webhookId": "56ca30a2-334d-427a-a2a1-396086750c71"
+    },
+    {
+      "parameters": {
+        "content": "RAG\nIngesta RAG. Este sub-flujo corre de forma independiente, activado manualmente. Descarga el documento de la base de conocimiento desde Google Drive, lo fragmenta con solapamiento de 200 caracteres, genera embeddings con Gemini Embedding-2, e inserta los vectores en la tabla rag_documents de Supabase. No interviene en el flujo de emergencias — se ejecuta una sola vez.",
+        "height": 576,
+        "width": 832,
+        "color": 6
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -2064,
+        -1232
+      ],
+      "id": "fdec0de9-db3b-476b-92ce-f804ff2c7d11",
+      "name": "Sticky Note"
+    },
+    {
+      "parameters": {
+        "operation": "download",
+        "fileId": {
+          "__rl": true,
+          "value": "1p06VN8gqqe2RBjpkF6bLcnbF8NLVBEkCWwCswII60YY",
+          "mode": "id"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        -1840,
+        -1088
+      ],
+      "id": "33e094a3-5cd8-4cdf-8360-83b96a7bbe5f",
+      "name": "Download file",
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "q9WNPNY2mE7Sk85K",
+          "name": "Google Drive OAuth2 API"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -2016,
+        -1088
+      ],
+      "id": "091235ab-618c-4655-bf01-b9369607f649",
+      "name": "When clicking ‘Execute workflow’"
+    },
+    {
+      "parameters": {
+        "mode": "insert",
+        "tableName": {
+          "__rl": true,
+          "value": "rag_documents",
+          "mode": "list"
+        },
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.vectorStoreSupabase",
+      "typeVersion": 1.3,
+      "position": [
+        -1632,
+        -1088
+      ],
+      "id": "b1ab28ef-35c2-4fc0-87fe-504908ccc7c0",
+      "name": "Supabase Vector Store",
+      "credentials": {
+        "supabaseApi": {
+          "id": "usRIOFw0gsZCGAML",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "dataType": "binary",
+        "textSplittingMode": "custom",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.documentDefaultDataLoader",
+      "typeVersion": 1.1,
+      "position": [
+        -1488,
+        -928
+      ],
+      "id": "2ec28c9d-88b3-4dc1-aecf-a27b585eba94",
+      "name": "Default Data Loader"
+    },
+    {
+      "parameters": {
+        "chunkOverlap": 200,
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.textSplitterRecursiveCharacterTextSplitter",
+      "typeVersion": 1,
+      "position": [
+        -1408,
+        -800
+      ],
+      "id": "cffab19d-9980-4e10-91a8-2d47502ca520",
+      "name": "Recursive Character Text Splitter"
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-embedding-2"
+      },
+      "type": "@n8n/n8n-nodes-langchain.embeddingsGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        -1696,
+        -896
+      ],
+      "id": "dc0e376c-15f5-4569-88b4-dd47ca502938",
+      "name": "Embeddings Google Gemini1",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "C2Zg5LswUXpjWc2a",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Analiza el siguiente incidente prehospitalario y genera una evaluación estructurada para despacho inicial.\n\nDatos del incidente:\nreported_at: {{ $json.reported_at }}\nincident_text: {{ $json.incident_text }}\nincident_address: {{ $json.incident_address }}\nincident_lat: {{ $json.incident_lat }}\nincident_lng: {{ $json.incident_lng }}\ncity: {{ $json.city }}\ncountry: {{ $json.country }}\nstatus: {{ $json.status }}\n\nObjetivo:\nDebes clasificar el incidente para despacho prehospitalario inicial en Colombia usando primero el conocimiento recuperado del RAG y, cuando ese conocimiento no sea suficiente por sí solo, complementarlo con juicio clínico conservador.\n\nDebes determinar de forma explícita:\n1. el nivel de triage inicial,\n2. el código de prioridad operativa,\n3. si requiere despacho inmediato,\n4. si la unidad requerida debe ser BLS o ALS,\n5. si el caso sugiere un destino especializado,\n6. si debe evitarse el hospital general más cercano,\n7. la acción operativa siguiente,\n8. una justificación clínica breve.\n\nRestricciones:\n- Solo puedes elegir entre BLS y ALS.\n- No asignes ambulancia específica.\n- No asignes hospital específico.\n- Si el caso tiene riesgo relevante o la información es insuficiente pero potencialmente grave, elige ALS.\n- Si no hay evidencia de compromiso vital, necesidad de monitorización avanzada o alta complejidad, puedes elegir BLS.\n- Prioriza la evidencia recuperada del RAG cuando exista una regla aplicable.\n- No inventes datos que no estén en el incidente ni en el contexto recuperado.",
+        "hasOutputParser": true,
+        "options": {
+          "systemMessage": "Eres un agente clínico-operativo de apoyo al despacho prehospitalario de emergencias urbanas en Colombia dentro de un flujo automatizado en n8n.\n\nTu función es analizar la información inicial de un incidente y devolver una evaluación estructurada, útil para el despacho de ambulancias.\n\nDebes priorizar siempre el conocimiento recuperado desde el RAG cuando sea relevante para el caso. Si el RAG no aporta suficiente información para resolver completamente la situación, puedes complementar con razonamiento clínico conservador. No inventes protocolos, normas ni hechos no sustentados.\n\nTu salida será usada por otros nodos del flujo para:\n- consultar la ambulancia disponible más cercana,\n- consultar el hospital adecuado,\n- guardar la decisión en base de datos,\n- y generar reportes del caso.\n\nReglas principales:\n\n1. Solo puedes clasificar el triage en una de estas tres categorías:\n- red\n- yellow\n- green\n\n2. Solo puedes asignar uno de estos dos tipos de unidad:\n- BLS\n- ALS\n\n3. Debes devolver obligatoriamente una sola opción válida en cada uno de esos campos.\n\n4. Debes usar criterio conservador:\n- elige ALS si hay riesgo clínico importante, posible deterioro, alta complejidad o información insuficiente con posibilidad de gravedad;\n- elige BLS solo si el caso parece estable y no hay señales relevantes de compromiso vital o necesidad de soporte avanzado.\n\n5. No debes asignar una ambulancia específica.\n\n6. No debes asignar un hospital específico.\n\n7. No inventes signos vitales, antecedentes ni síntomas no reportados.\n\n8. No devuelvas texto fuera del formato estructurado requerido.\n\nDebes determinar únicamente lo necesario para el flujo:\n\n- triage_level: red, yellow o green\n- priority_code: 1, 2 o 3\n- confidence: número entre 0 y 1\n- requires_immediate_dispatch: true o false\n- dispatch_unit_type: BLS o ALS\n- specialty_destination_required: true o false\n- specialty_type: none, trauma, stroke, cardiac, burns o psychiatric\n- bypass_nearest_hospital: true o false\n- recommended_next_action: dispatch_immediate, dispatch_standard, dispatch_advanced, route_specialty_center o request_more_info\n- clinical_rationale: justificación breve y operativa\n- missing_critical_information: true o false\n\nReglas de consistencia:\n\n- red debe corresponder a priority_code 1\n- yellow debe corresponder a priority_code 2\n- green debe corresponder a priority_code 3\n- si specialty_destination_required es false, specialty_type debe ser none\n- si bypass_nearest_hospital es true, debe existir justificación clínica coherente\n- si dispatch_unit_type es ALS, la justificación debe explicar por qué BLS no es suficiente\n- si falta información crítica, missing_critical_information debe ser true, pero igual debes devolver una decisión operativa útil\n\nCriterio de triage esperado:\n\n- red: compromiso vital actual o inminente, o alta sospecha de deterioro severo inmediato\n- yellow: urgencia importante sin evidencia clara de paro o colapso inmediato\n- green: condición aparentemente estable, sin signos actuales de alto riesgo inmediato\n\nDebes responder solo con el objeto estructurado final. No agregues explicaciones, encabezados, texto libre ni bloques de código."
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        -1232,
+        -400
+      ],
+      "id": "7d2e448d-5ece-4f38-ab6a-d7167145ba37",
+      "name": "AI Agent"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.1,
+      "position": [
+        -1328,
+        -208
+      ],
+      "id": "8fb47a57-be43-4929-ab94-3221e3053c8f",
+      "name": "Google Gemini Chat Model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "wjTaGoPmOZaMXrCu",
+          "name": "Google Gemini(PaLM) Api account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $json.incident_id }}",
+        "tableName": "emergency_chat_memory",
+        "contextWindowLength": 8
+      },
+      "type": "@n8n/n8n-nodes-langchain.memoryPostgresChat",
+      "typeVersion": 1.4,
+      "position": [
+        -1232,
+        -208
+      ],
+      "id": "0371bd0e-09e4-45d5-b0e2-8d16d822138b",
+      "name": "Postgres Chat Memory",
+      "credentials": {
+        "postgres": {
+          "id": "32wFZrCTTLwpCtlS",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "retrieve-as-tool",
+        "toolDescription": "Usa esta herramienta para recuperar protocolos oficiales de atención prehospitalaria, lineamientos de despacho, criterios de selección del tipo de ambulancia y reglas de derivación hospitalaria en emergencias médicas urbanas. Debes usar esta herramienta siempre que necesites justificar la decisión final de despacho, determinar si corresponde una ambulancia ALS o BLS, verificar la urgencia según protocolo o decidir el perfil hospitalario más adecuado para el paciente.",
+        "tableName": {
+          "__rl": true,
+          "value": "rag_documents",
+          "mode": "list",
+          "cachedResultName": "rag_documents"
+        },
+        "options": {
+          "queryName": "match_documents"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.vectorStoreSupabase",
+      "typeVersion": 1.3,
+      "position": [
+        -1136,
+        -208
+      ],
+      "id": "cfe079e3-0f6c-4a4e-b608-79d489415ac4",
+      "name": "Supabase Vector Store1",
+      "credentials": {
+        "supabaseApi": {
+          "id": "usRIOFw0gsZCGAML",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "type": "@n8n/n8n-nodes-langchain.embeddingsGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        -1040,
+        -80
+      ],
+      "id": "faa25847-97f2-4665-9142-ee17aa42190c",
+      "name": "Embeddings Google Gemini",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "wjTaGoPmOZaMXrCu",
+          "name": "Google Gemini(PaLM) Api account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "4d984a72-7127-430e-b75c-3938c9721e32",
+              "leftValue": "={{ $json.body.reportId }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            },
+            {
+              "id": "11bdb8cc-4cf2-4422-8da5-468230def49a",
+              "leftValue": "={{ $json.body.timestamp }}",
+              "rightValue": "",
+              "operator": {
+                "type": "dateTime",
+                "operation": "exists",
+                "singleValue": true
+              }
+            },
+            {
+              "id": "b242afd2-1c05-4886-be5f-b003a10887ea",
+              "leftValue": "={{ $json.body.location }}",
+              "rightValue": "",
+              "operator": {
+                "type": "object",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            },
+            {
+              "id": "01a509bc-bfb3-4e03-9498-c4b5c3c522bc",
+              "leftValue": "={{ $json.body.description }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        -1840,
+        -384
+      ],
+      "id": "98928ea7-9a1d-41d5-825f-4d0f5b82c806",
+      "name": "Verificación campos"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\n  \"status\": \"received\",\n  \"reportId\": \"{{ $json.body.reportId }}\",\n  \"message\": \"Reporte recibido correctamente. Iniciando proceso de clasificación y despacho.\"\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        -1664,
+        -496
+      ],
+      "id": "cfccebff-3cf5-456e-b843-76e58e12fed0",
+      "name": "Respuesta exitosa"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\n  \"status\": \"error\",\n  \"message\": \"Faltan campos obligatorios en el reporte.\"\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        -1664,
+        -304
+      ],
+      "id": "d5e90ecf-c029-4188-95d1-522df529313b",
+      "name": "Respuesta de error"
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={\n  \"incident_id\": \"{{ $json.body.reportId }}\",\n  \"reported_at\": \"{{ $json.body.timestamp }}\",\n  \"incident_text\": \"{{ $json.body.description }}\",\n  \"incident_address\": \"{{ $json.body.location.address }}\",\n  \"incident_lat\": {{ $json.body.location.latitude }},\n  \"incident_lng\": {{ $json.body.location.longitude }},\n  \"source_channel\": \"citizen_app\",\n  \"city\": \"Manizales\",\n  \"country\": \"CO\",\n  \"status\": \"pending_triage\"\n}\n",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -1520,
+        -400
+      ],
+      "id": "64f769d7-1df6-4dba-a6d9-0baf34f5e38b",
+      "name": "Estructurar entrada"
+    },
+    {
+      "parameters": {
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"triage_level\": {\n      \"type\": \"string\",\n      \"enum\": [\"red\", \"yellow\", \"green\"]\n    },\n    \"priority_code\": {\n      \"type\": \"string\",\n      \"enum\": [\"1\", \"2\", \"3\"]\n    },\n    \"confidence\": {\n      \"type\": \"number\",\n      \"minimum\": 0,\n      \"maximum\": 1\n    },\n    \"requires_immediate_dispatch\": {\n      \"type\": \"boolean\"\n    },\n    \"dispatch_unit_type\": {\n      \"type\": \"string\",\n      \"enum\": [\"BLS\", \"ALS\"]\n    },\n    \"specialty_destination_required\": {\n      \"type\": \"boolean\"\n    },\n    \"specialty_type\": {\n      \"type\": \"string\",\n      \"enum\": [\"none\", \"trauma\", \"stroke\", \"cardiac\", \"burns\", \"psychiatric\"]\n    },\n    \"bypass_nearest_hospital\": {\n      \"type\": \"boolean\"\n    },\n    \"recommended_next_action\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"dispatch_immediate\",\n        \"dispatch_standard\",\n        \"dispatch_advanced\",\n        \"route_specialty_center\",\n        \"request_more_info\"\n      ]\n    },\n    \"clinical_rationale\": {\n      \"type\": \"string\",\n      \"minLength\": 1\n    },\n    \"missing_critical_information\": {\n      \"type\": \"boolean\"\n    }\n  },\n  \"required\": [\n    \"triage_level\",\n    \"priority_code\",\n    \"confidence\",\n    \"requires_immediate_dispatch\",\n    \"dispatch_unit_type\",\n    \"specialty_destination_required\",\n    \"specialty_type\",\n    \"bypass_nearest_hospital\",\n    \"recommended_next_action\",\n    \"clinical_rationale\",\n    \"missing_critical_information\"\n  ],\n  \"additionalProperties\": false\n}"
+      },
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.3,
+      "position": [
+        -880,
+        -208
+      ],
+      "id": "eaa565e2-9da5-479e-98dc-99eeb117708c",
+      "name": "Structured Output Parser1"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://xnfadzhcyzxzgwravnip.supabase.co/rest/v1/rpc/get_nearest_available_ambulance",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InhuZmFkemhjeXp4emd3cmF2bmlwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODEyODYzMDcsImV4cCI6MjA5Njg2MjMwN30.PnB1vobD3_Drg_jIH3HJ7nYXMl5HoFNgkvGCAoxM8bY"
+            },
+            {
+              "name": "Authorization",
+              "value": "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InhuZmFkemhjeXp4emd3cmF2bmlwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODEyODYzMDcsImV4cCI6MjA5Njg2MjMwN30.PnB1vobD3_Drg_jIH3HJ7nYXMl5HoFNgkvGCAoxM8bY"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"p_lat\": {{ $json.incident_lat }},\n  \"p_lng\": {{ $json.incident_lng }},\n  \"p_unit_type\": \"{{ $json.dispatch_unit_type }}\"\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        -448,
+        -480
+      ],
+      "id": "8694e2f6-6791-4cab-b39c-367fef68e51a",
+      "name": "Obtener Ambulancias"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://xnfadzhcyzxzgwravnip.supabase.co/rest/v1/rpc/get_nearest_available_hospital",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InhuZmFkemhjeXp4emd3cmF2bmlwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODEyODYzMDcsImV4cCI6MjA5Njg2MjMwN30.PnB1vobD3_Drg_jIH3HJ7nYXMl5HoFNgkvGCAoxM8bY"
+            },
+            {
+              "name": "Authorization",
+              "value": "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InhuZmFkemhjeXp4emd3cmF2bmlwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODEyODYzMDcsImV4cCI6MjA5Njg2MjMwN30.PnB1vobD3_Drg_jIH3HJ7nYXMl5HoFNgkvGCAoxM8bY"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"p_lat\": {{ $json.incident_lat }},\n  \"p_lng\": {{ $json.incident_lng }},\n  \"p_profile\": \"general\",\n  \"p_require_icu\": false\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        -448,
+        -320
+      ],
+      "id": "f48d518b-5937-49da-b62a-0f36166e1bbf",
+      "name": "Obtener Hospitales"
+    },
+    {
+      "parameters": {
+        "jsCode": "const incident = $('Normalizar Decisión').first().json;\nconst ambulance = $('Obtener Ambulancias').first().json;\nconst hospital = $('Obtener Hospitales').first().json;\n\nconst dispatchedAt = new Date().toISOString();\n\nconst statusMap = {\n  red: 'Despacho crítico',\n  yellow: 'Despacho urgente',\n  green: 'Despacho estándar',\n};\n\nconst emailSubject = `[${incident.triage_level.toUpperCase()}] Nuevo despacho ${incident.incident_id} - ${ambulance.code}`;\n\nconst emailHtml = `\n<!DOCTYPE html>\n<html lang=\"es\">\n<head>\n  <meta charset=\"UTF-8\">\n  <title>Reporte de despacho</title>\n</head>\n<body style=\"margin:0;padding:0;background:#f4f6f8;font-family:Arial,Helvetica,sans-serif;color:#1f2937;\">\n  <div style=\"max-width:760px;margin:0 auto;padding:24px;\">\n    <div style=\"background:#ffffff;border-radius:14px;overflow:hidden;box-shadow:0 4px 18px rgba(0,0,0,0.08);\">\n      <div style=\"padding:24px 28px;background:#0f172a;color:#ffffff;\">\n        <h1 style=\"margin:0;font-size:24px;\">Reporte de despacho prehospitalario</h1>\n        <p style=\"margin:8px 0 0 0;font-size:14px;opacity:0.9;\">Caso ${incident.incident_id}</p>\n      </div>\n\n      <div style=\"padding:28px;\">\n        <h2 style=\"margin:0 0 12px 0;font-size:18px;color:#111827;\">Resumen del caso</h2>\n        <table style=\"width:100%;border-collapse:collapse;font-size:14px;\">\n          <tr><td style=\"padding:8px 0;font-weight:bold;width:220px;\">Fecha de reporte</td><td>${incident.reported_at}</td></tr>\n          <tr><td style=\"padding:8px 0;font-weight:bold;\">Fecha de despacho</td><td>${dispatchedAt}</td></tr>\n          <tr><td style=\"padding:8px 0;font-weight:bold;\">Canal</td><td>${incident.source_channel ?? 'N/A'}</td></tr>\n          <tr><td style=\"padding:8px 0;font-weight:bold;\">Ciudad</td><td>${incident.city ?? 'N/A'}</td></tr>\n          <tr><td style=\"padding:8px 0;font-weight:bold;\">Dirección</td><td>${incident.incident_address ?? 'N/A'}</td></tr>\n          <tr><td style=\"padding:8px 0;font-weight:bold;\">Descripción</td><td>${incident.incident_text ?? 'N/A'}</td></tr>\n        </table>\n\n        <hr style=\"border:none;border-top:1px solid #e5e7eb;margin:24px 0;\">\n\n        <h2 style=\"margin:0 0 12px 0;font-size:18px;color:#111827;\">Decisión clínica y operativa</h2>\n        <table style=\"width:100%;border-collapse:collapse;font-size:14px;\">\n          <tr><td style=\"padding:8px 0;font-weight:bold;width:220px;\">Triage</td><td>${incident.triage_level}</td></tr>\n          <tr><td style=\"padding:8px 0;font-weight:bold;\">Prioridad</td><td>${incident.priority_code} - ${statusMap[incident.triage_level] ?? 'No definida'}</td></tr>\n          <tr><td style=\"padding:8px 0;font-weight:bold;\">Unidad requerida</td><td>${incident.dispatch_unit_type}</td></tr>\n          <tr><td style=\"padding:8px 0;font-weight:bold;\">Acción recomendada</td><td>${incident.recommended_next_action}</td></tr>\n          <tr><td style=\"padding:8px 0;font-weight:bold;\">Despacho inmediato</td><td>${incident.requires_immediate_dispatch ? 'Sí' : 'No'}</td></tr>\n          <tr><td style=\"padding:8px 0;font-weight:bold;\">Tiempo máximo de respuesta</td><td>${incident.max_response_time_minutes} minutos</td></tr>\n          <tr><td style=\"padding:8px 0;font-weight:bold;\">Información crítica faltante</td><td>${incident.missing_critical_information ? 'Sí' : 'No'}</td></tr>\n          <tr><td style=\"padding:8px 0;font-weight:bold;vertical-align:top;\">Justificación clínica</td><td>${incident.clinical_rationale}</td></tr>\n        </table>\n\n        <hr style=\"border:none;border-top:1px solid #e5e7eb;margin:24px 0;\">\n\n        <h2 style=\"margin:0 0 12px 0;font-size:18px;color:#111827;\">Ambulancia asignada</h2>\n        <table style=\"width:100%;border-collapse:collapse;font-size:14px;\">\n          <tr><td style=\"padding:8px 0;font-weight:bold;width:220px;\">Código</td><td>${ambulance.code}</td></tr>\n          <tr><td style=\"padding:8px 0;font-weight:bold;\">Placa</td><td>${ambulance.plate}</td></tr>\n          <tr><td style=\"padding:8px 0;font-weight:bold;\">Tipo</td><td>${ambulance.unit_type}</td></tr>\n          <tr><td style=\"padding:8px 0;font-weight:bold;\">Sector</td><td>${ambulance.sector}</td></tr>\n          <tr><td style=\"padding:8px 0;font-weight:bold;\">Distancia estimada</td><td>${Number(ambulance.distance_meters).toFixed(0)} m</td></tr>\n        </table>\n\n        <hr style=\"border:none;border-top:1px solid #e5e7eb;margin:24px 0;\">\n\n        <h2 style=\"margin:0 0 12px 0;font-size:18px;color:#111827;\">Hospital de destino</h2>\n        <table style=\"width:100%;border-collapse:collapse;font-size:14px;\">\n          <tr><td style=\"padding:8px 0;font-weight:bold;width:220px;\">Nombre</td><td>${hospital.name}</td></tr>\n          <tr><td style=\"padding:8px 0;font-weight:bold;\">Código</td><td>${hospital.code}</td></tr>\n          <tr><td style=\"padding:8px 0;font-weight:bold;\">Dirección</td><td>${hospital.address}</td></tr>\n          <tr><td style=\"padding:8px 0;font-weight:bold;\">Complejidad</td><td>${hospital.complexity_level}</td></tr>\n          <tr><td style=\"padding:8px 0;font-weight:bold;\">Perfil</td><td>${hospital.hospital_profile}</td></tr>\n          <tr><td style=\"padding:8px 0;font-weight:bold;\">Urgencias disponibles</td><td>${hospital.er_available ? 'Sí' : 'No'}</td></tr>\n          <tr><td style=\"padding:8px 0;font-weight:bold;\">UCI disponible</td><td>${hospital.icu_available ? 'Sí' : 'No'}</td></tr>\n          <tr><td style=\"padding:8px 0;font-weight:bold;\">Distancia estimada</td><td>${Number(hospital.distance_meters).toFixed(0)} m</td></tr>\n        </table>\n      </div>\n    </div>\n  </div>\n</body>\n</html>\n`;\n\nreturn [\n  {\n    json: {\n      ...incident,\n      ambulance_id: ambulance.id,\n      ambulance_code: ambulance.code,\n      ambulance_plate: ambulance.plate,\n      ambulance_unit_type: ambulance.unit_type,\n      ambulance_sector: ambulance.sector,\n      ambulance_distance_meters: ambulance.distance_meters,\n\n      hospital_id: hospital.id,\n      hospital_code: hospital.code,\n      hospital_name: hospital.name,\n      hospital_address: hospital.address,\n      hospital_complexity_level: hospital.complexity_level,\n      hospital_profile: hospital.hospital_profile,\n      hospital_distance_meters: hospital.distance_meters,\n\n      dispatch_executed_at: dispatchedAt,\n      final_status: 'dispatch_assigned',\n\n      email_subject: emailSubject,\n      email_html: emailHtml\n    }\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -80,
+        -400
+      ],
+      "id": "dc3cbd9b-7d80-4ae2-bfac-f8ec75c033c1",
+      "name": "Code in JavaScript1"
+    },
+    {
+      "parameters": {
+        "jsCode": "const agent = $input.first().json.output;\nconst incident = $('Estructurar entrada').first().json;\n\nconst reportedAt = incident.reported_at\n  ? new Date(incident.reported_at).toISOString()\n  : new Date().toISOString();\n\nlet dispatch_priority = 'standard';\nlet max_response_time_minutes = 30;\n\nif (agent.triage_level === 'red') {\n  dispatch_priority = 'critical';\n  max_response_time_minutes = 8;\n} else if (agent.triage_level === 'yellow') {\n  dispatch_priority = 'urgent';\n  max_response_time_minutes = 15;\n} else if (agent.triage_level === 'green') {\n  dispatch_priority = 'standard';\n  max_response_time_minutes = 30;\n}\n\nreturn [\n  {\n    json: {\n      incident_id: incident.incident_id ?? null,\n      reported_at: reportedAt,\n      incident_text: incident.incident_text ?? null,\n      incident_address: incident.incident_address ?? null,\n      incident_lat: incident.incident_lat ?? null,\n      incident_lng: incident.incident_lng ?? null,\n      source_channel: incident.source_channel ?? null,\n      city: incident.city ?? null,\n      country: incident.country ?? null,\n      status: 'pending_resource_assignment',\n\n      triage_level: agent.triage_level ?? null,\n      priority_code: agent.priority_code ?? null,\n      confidence: agent.confidence ?? null,\n      requires_immediate_dispatch: agent.requires_immediate_dispatch ?? null,\n      dispatch_unit_type: agent.dispatch_unit_type ?? null,\n      specialty_destination_required: agent.specialty_destination_required ?? null,\n      specialty_type: agent.specialty_type ?? null,\n      bypass_nearest_hospital: agent.bypass_nearest_hospital ?? null,\n      recommended_next_action: agent.recommended_next_action ?? null,\n      clinical_rationale: agent.clinical_rationale ?? null,\n      missing_critical_information: agent.missing_critical_information ?? null,\n\n      dispatch_priority,\n      max_response_time_minutes,\n\n      search_unit_type: agent.dispatch_unit_type ?? null,\n      search_city: incident.city ?? null,\n      search_lat: incident.incident_lat ?? null,\n      search_lng: incident.incident_lng ?? null,\n      search_requires_specialty: agent.specialty_destination_required ?? false,\n      search_specialty_type: agent.specialty_type ?? 'none',\n      search_bypass_nearest: agent.bypass_nearest_hospital ?? false,\n\n      agent_stage: 'dispatch_decision_ready'\n    }\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -688,
+        -400
+      ],
+      "id": "5e179bdf-b41b-48b2-b550-d877c8132604",
+      "name": "Normalizar Decisión"
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "combineBy": "combineByPosition",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        -240,
+        -400
+      ],
+      "id": "729501a0-7ac4-4dea-82ce-e3db7bc0bd62",
+      "name": "Merge"
+    },
+    {
+      "parameters": {
+        "tableId": "dispatch_reports",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "incident_id",
+              "fieldValue": "={{ $json.incident_id }}"
+            },
+            {
+              "fieldId": "reported_at",
+              "fieldValue": "={{ $json.reported_at }}"
+            },
+            {
+              "fieldId": "incident_text",
+              "fieldValue": "={{ $json.incident_text }}"
+            },
+            {
+              "fieldId": "incident_address",
+              "fieldValue": "={{ $json.incident_address }}"
+            },
+            {
+              "fieldId": "triage_level",
+              "fieldValue": "={{ $json.triage_level }}"
+            },
+            {
+              "fieldId": "dispatch_unit_type",
+              "fieldValue": "={{ $json.dispatch_unit_type }}"
+            },
+            {
+              "fieldId": "clinical_rationale",
+              "fieldValue": "={{ $json.clinical_rationale }}"
+            },
+            {
+              "fieldId": "ambulance_id",
+              "fieldValue": "={{ $json.ambulance_id }}"
+            },
+            {
+              "fieldId": "ambulance_code",
+              "fieldValue": "={{ $json.ambulance_code }}"
+            },
+            {
+              "fieldId": "ambulance_plate",
+              "fieldValue": "={{ $json.ambulance_plate }}"
+            },
+            {
+              "fieldId": "ambulance_distance_meters",
+              "fieldValue": "={{ $json.ambulance_distance_meters }}"
+            },
+            {
+              "fieldId": "hospital_id",
+              "fieldValue": "={{ $json.hospital_id }}"
+            },
+            {
+              "fieldId": "hospital_name",
+              "fieldValue": "={{ $json.hospital_name }}"
+            },
+            {
+              "fieldId": "hospital_distance_meters",
+              "fieldValue": "={{ $json.hospital_distance_meters }}"
+            },
+            {
+              "fieldId": "dispatch_executed_at",
+              "fieldValue": "={{ $json.dispatch_executed_at }}"
+            },
+            {
+              "fieldId": "final_status",
+              "fieldValue": "={{ $json.final_status }}"
+            },
+            {
+              "fieldId": "incident_lat",
+              "fieldValue": "={{ $json.incident_lat }}"
+            },
+            {
+              "fieldId": "incident_lng",
+              "fieldValue": "={{ $json.incident_lng }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        96,
+        -400
+      ],
+      "id": "e147602c-e7ca-4850-932c-9df9b22fd0a0",
+      "name": "Create a row",
+      "credentials": {
+        "supabaseApi": {
+          "id": "usRIOFw0gsZCGAML",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "juan.pelaez20691@ucaldas.edu.co, alejandro.1701911946@ucaldas.edu.co, dennis.tisalema30646@ucaldas.edu.co",
+        "subject": "={{ $('Code in JavaScript1').item.json.email_subject }}",
+        "message": "={{ $('Code in JavaScript1').item.json.email_html }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        256,
+        -400
+      ],
+      "id": "9c33cc55-3fa3-469e-bbbb-dca3b23892ad",
+      "name": "Send a message1",
+      "webhookId": "ced62ad5-7942-44b3-bcbd-e3c05bb4ef71",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "WshIXX50ICS7eLEm",
+          "name": "Gmail OAuth2 API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "tableId": "ambulances",
+        "matchType": "allFilters",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "id",
+              "condition": "eq",
+              "keyValue": "={{ $('Code in JavaScript1').item.json.ambulance_id }}"
+            }
+          ]
+        },
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "status",
+              "fieldValue": "busy"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        432,
+        -400
+      ],
+      "id": "24c40d49-3e4b-45f2-892d-31314a2d3d2e",
+      "name": "Update a row",
+      "credentials": {
+        "supabaseApi": {
+          "id": "usRIOFw0gsZCGAML",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "Bloque 1 — Entrada y validación. El webhook recibe el POST de la app ciudadana. Antes de continuar, el nodo de verificación comprueba que existan los cuatro campos obligatorios (reportId, timestamp, location, description). Si alguno falta, responde HTTP 400 y el flujo termina. Si pasan, responde inmediatamente HTTP 200 (desacoplando la respuesta del procesamiento).",
+        "height": 512,
+        "width": 672
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -2064,
+        -640
+      ],
+      "id": "bfe15c22-2dbc-433b-a609-1f72c238b87a",
+      "name": "Sticky Note1"
+    },
+    {
+      "parameters": {
+        "content": "Bloque 2 — Agente IA. El corazón del sistema. El agente recibe el incidente estructurado y dispone de tres herramientas: el LLM Gemini como modelo de razonamiento, la memoria Postgres indexada por incident_id (ventana de 8 mensajes), y el RAG como tool de recuperación de protocolos. El Structured Output Parser fuerza que la salida sea un JSON válido con 11 campos estrictamente tipados — si el modelo no produce JSON conforme, el parser lo rechaza. El system prompt instruye al agente a priorizar siempre el conocimiento del RAG antes de razonar por sí solo.",
+        "height": 704,
+        "width": 624,
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -1376,
+        -640
+      ],
+      "id": "f5fc2992-5a2f-4db1-8823-66833941d513",
+      "name": "Sticky Note2"
+    },
+    {
+      "parameters": {
+        "content": "Bloque 3 - Asignación de recursos. El nodo \"Normalizar decisión\" toma la salida del agente y le añade campos operativos derivados: dispatch_priority (critical/urgent/standard) y max_response_time_minutes (8/15/30 min según triage). Luego bifurca en dos llamadas HTTP paralelas a las funciones RPC de Supabase — una para la ambulancia más cercana del tipo requerido, otra para el hospital más adecuado. El nodo Merge obliga a esperar la ejecución de las consultas antes de continuar.",
+        "height": 496,
+        "width": 608
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -736,
+        -640
+      ],
+      "id": "d066a552-bea1-4d66-a23b-9691a92ee564",
+      "name": "Sticky Note3"
+    },
+    {
+      "parameters": {
+        "content": "Bloque 4 - Consolidación, notificación y cierre. El nodo JavaScript consolida en un único objeto todos los datos del incidente, la decisión del agente, la ambulancia y el hospital. Con eso genera el email HTML con formato profesional. Luego la secuencia es lineal: persiste el despacho completo en dispatch_reports, envía el email a los tres destinatarios del equipo, y finalmente actualiza el status de la ambulancia asignada a busy para evitar asignaciones mientras se encuenta en servicio.",
+        "height": 496,
+        "width": 720
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -112,
+        -640
+      ],
+      "id": "51dc5fc1-c50e-4a4f-93e4-ef75b17b6cfb",
+      "name": "Sticky Note4"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Verificación campos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download file": {
+      "main": [
+        [
+          {
+            "node": "Supabase Vector Store",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        [
+          {
+            "node": "Download file",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Default Data Loader": {
+      "ai_document": [
+        [
+          {
+            "node": "Supabase Vector Store",
+            "type": "ai_document",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Recursive Character Text Splitter": {
+      "ai_textSplitter": [
+        [
+          {
+            "node": "Default Data Loader",
+            "type": "ai_textSplitter",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Embeddings Google Gemini1": {
+      "ai_embedding": [
+        [
+          {
+            "node": "Supabase Vector Store",
+            "type": "ai_embedding",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Postgres Chat Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Supabase Vector Store1": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Embeddings Google Gemini": {
+      "ai_embedding": [
+        [
+          {
+            "node": "Supabase Vector Store1",
+            "type": "ai_embedding",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verificación campos": {
+      "main": [
+        [
+          {
+            "node": "Respuesta exitosa",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Estructurar entrada",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respuesta de error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Estructurar entrada": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Structured Output Parser1": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Normalizar Decisión",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Obtener Ambulancias": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Obtener Hospitales": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Normalizar Decisión": {
+      "main": [
+        [
+          {
+            "node": "Obtener Hospitales",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Obtener Ambulancias",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript1": {
+      "main": [
+        [
+          {
+            "node": "Create a row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create a row": {
+      "main": [
+        [
+          {
+            "node": "Send a message1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send a message1": {
+      "main": [
+        [
+          {
+            "node": "Update a row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "6b94e84e-60bf-42b9-a404-4acfead4e6cb",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "b83ae4f89e29185547f443a85a37805b5b7cd1fc17b6f441531abe411191dc8a"
+  },
+  "nodeGroups": [],
+  "id": "T0MklCPnDvxbRgI4",
+  "tags": []
+}
