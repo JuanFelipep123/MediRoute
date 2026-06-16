@@ -384,7 +384,8 @@ Se eligió **A\*** (A-estrella) sobre las demás alternativas por tres razones c
 - **Sobre BFS / DFS**: ambos algoritmos ciegos exploran el espacio sin dirección, lo que en una red vial de ciudad con miles de nodos produce tiempos de búsqueda inaceptables para una aplicación de emergencias.
 - **Sobre Dijkstra**: Dijkstra es óptimo pero no informado — expande nodos en todas las direcciones desde el origen. A\* usa la heurística para priorizar nodos que están geográficamente más cerca del destino, reduciendo los nodos expandidos sin sacrificar optimalidad (siempre que la heurística sea admisible).
 - **Sobre Greedy Best-First**: es rápido pero no garantiza el camino de costo mínimo. En emergencias, un camino más corto en línea recta puede pasar por calles congestionadas o de velocidad reducida; A\* balancea el costo real acumulado con la estimación heurística.
-La heurística elegida es la **distancia Haversine** (distancia geodésica sobre la esfera terrestre entre dos coordenadas GPS), que es **admisible** porque nunca sobreestima el costo real: la distancia en línea recta entre dos puntos de un grafo vial siempre es menor o igual al costo del camino por calles.
+
+La heurística elegida es el **tiempo mínimo de viaje en línea recta**, calculado como la distancia Haversine entre dos coordenadas GPS dividida entre la velocidad máxima de la red vial (`v_max`). Es **admisible** porque representa el menor tiempo posible para cubrir esa distancia: ningún vehículo puede llegar más rápido que viajando en línea recta a la velocidad máxima permitida en la red, por lo que `h(n)` nunca sobreestima el costo real.
  
 ### 4.2 Definición formal del espacio de búsqueda
  
@@ -396,9 +397,9 @@ La heurística elegida es la **distancia Haversine** (distancia geodésica sobre
 | **Acciones** | Transitar por una arista del grafo (un segmento de calle) hacia un nodo adyacente |
 | **Costo de acción** | `travel_time` de la arista en segundos (calculado como `length / speed`) |
 | **Función de costo acumulado** | `g(n)` = tiempo total de viaje desde el origen hasta el nodo `n` |
-| **Heurística** | `h(n)` = distancia Haversine en metros entre el nodo `n` y el estado meta |
+| **Heurística** | `h(n)` = distancia Haversine(n, meta) × 1000 / v_max — tiempo mínimo posible en segundos viajando en línea recta a la velocidad máxima de la red |
 | **Función de evaluación** | `f(n) = g(n) + h(n)` |
-| **Propiedad de la heurística** | Admisible: `h(n) ≤ h*(n)` siempre, ya que la distancia en línea recta no supera la distancia real por calles |
+| **Propiedad de la heurística** | Admisible: `h(n) ≤ h*(n)` siempre, ya que ningún vehículo puede recorrer esa distancia en menos tiempo que a velocidad máxima en línea recta |
 | **Completitud** | Garantizada en grafos finitos (fallback a Dijkstra si no existe camino) |
 | **Optimalidad** | Garantizada por admisibilidad de `h(n)` |
  
@@ -406,11 +407,11 @@ El grafo se descarga en tiempo de ejecución con **OSMnx** desde OpenStreetMap, 
  
 ### 4.3 Implementación
  
-#### Heurística Haversine
+#### Heurística: tiempo mínimo de viaje en línea recta
  
 ```python
 def haversine_km(lat1, lon1, lat2, lon2):
-    """Distancia geodésica en km entre dos puntos GPS. Usada como h(n) en A*."""
+    """Distancia geodésica en km entre dos puntos GPS."""
     R = 6371.0
     phi1, phi2 = math.radians(lat1), math.radians(lat2)
     dphi       = math.radians(lat2 - lat1)
@@ -424,17 +425,23 @@ def haversine_km(lat1, lon1, lat2, lon2):
 ```python
 def astar_route(G, origin_node, dest_node, weight="travel_time"):
     """
-    Ruta óptima con A* usando distancia Haversine como heurística admisible.
-    
-    h(u) = haversine_km(coords_u, coords_meta) * 1000   [en metros, misma escala que travel_time]
-    
+    Ruta óptima con A* usando tiempo mínimo de viaje en línea recta como heurística admisible.
+
+    h(u) = haversine_km(coords_u, coords_meta) * 1000 / v_max_ms   [en segundos, misma escala que travel_time]
+
+    v_max_ms: velocidad máxima de la red vial en m/s — calculada una sola vez sobre todas las aristas.
     Fallback: si no existe camino (grafo desconectado), usa Dijkstra.
     """
+    v_max_ms = max(
+        d.get("speed_kph", 50) for _, _, d in G.edges(data=True)
+    ) * 1000 / 3600
+
     def heuristic(u, v):
         lat_u, lon_u = G.nodes[u]["y"], G.nodes[u]["x"]
         lat_v, lon_v = G.nodes[v]["y"], G.nodes[v]["x"]
-        return haversine_km(lat_u, lon_u, lat_v, lon_v) * 1000   # metros
- 
+        dist_m = haversine_km(lat_u, lon_u, lat_v, lon_v) * 1000
+        return dist_m / v_max_ms   # segundos
+
     try:
         return nx.astar_path(G, origin_node, dest_node,
                              heuristic=heuristic, weight=weight)
@@ -554,7 +561,7 @@ Esta integración significa que el tiempo de respuesta estimado que aparece en e
  
 | Métrica | Descripción | Observación |
 |---------|-------------|-------------|
-| **Nodos explorados** | Reducidos respecto a Dijkstra por guía heurística | A\* expande sustancialmente menos nodos en rutas urbanas con heurística Haversine bien calibrada |
+| **Nodos explorados** | Reducidos respecto a Dijkstra por guía heurística | A\* expande sustancialmente menos nodos en rutas urbanas con heurística de tiempo mínimo bien calibrada |
 | **Costo del camino** | `travel_time` total en segundos (optimización principal) | Equivalente al resultado de Dijkstra — A\* es óptimo con heurística admisible |
 | **Tiempo de ejecución** | Milisegundos por llamada tras carga del grafo | El grafo de Manizales se carga una sola vez; cada llamada A\* es sub-segundo |
 | **Distancia por vía** | Reportada en km (campo `distance_km` de `route_stats`) | Siempre mayor o igual a la distancia Haversine directa (confirma admisibilidad) |
@@ -569,11 +576,13 @@ Sin A\*, el sistema (tanto en N8n como en el Nivel 2 de LangChain) devuelve la a
 - Tiempo estimado de llegada (minutos) basado en velocidades reales por tipo de vía.
 - Ruta geoespacial completa (lista de nodos) para visualización y auditoría.
 - Mapa interactivo de despacho exportable como HTML.
+
 #### Limitaciones identificadas
  
 - El grafo OSMnx se descarga en cada nueva sesión de Colab (~15–30 segundos); en producción debería persistirse en disco o cargarse desde un servidor de tiles propio.
 - Las velocidades por tipo de vía son promedios estadísticos de OSMnx, no datos de tráfico en tiempo real. En horario pico, el tiempo estimado puede subestimar el tiempo real de llegada.
 - A\* asume que todas las aristas del grafo son transitables en cualquier dirección permitida; restricciones dinámicas (vías cerradas, obras) no se reflejan en el grafo descargado.
+
 #### Propuesta de mejora futura
  
 Integrar una API de tráfico en tiempo real (Google Maps Platform, HERE, o TomTom) para actualizar dinámicamente los pesos `travel_time` de las aristas antes de cada llamada A\*, convirtiendo el sistema en un despachador sensible al tráfico real de Manizales.
